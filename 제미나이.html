@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <title>동철이의 기부 바자회</title>
+    <link rel="manifest" href="data:application/json;base64,ewogICJuYW1lIjogIuuPmOyynOydmCDquLDuCDrsJTsnpDtmozZpCIsCiAgInNob3J0X25hbWUiIjogIuuwkeyekO2ajCIsCiAgInN0YXJ0X3VybCI6ICIuIiwKICAiZGlzcGxheSI6ICJzdGFuZGFsb25lIiwKICAiYmFja2dyb3VuZF9jb2xvciI6ICIjZmZmN2VkIiwKICAidGhlbWVfY29sb3IiOiAiI2Y5NzMxNiIKfQ==">
+    
+    <style>
+        :root { --primary: #f97316; --bg: #fff7ed; --card: #ffffff; --text: #1f2937; }
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: env(safe-area-inset-top) 15px 80px; }
+        .header { background: linear-gradient(135deg, #fb923c, #f97316); color: white; padding: 30px 20px; border-radius: 0 0 30px 30px; margin: -env(safe-area-inset-top) -15px 20px; text-align: center; box-shadow: 0 4px 15px rgba(249, 115, 22, 0.2); }
+        .card { background: var(--card); padding: 20px; border-radius: 20px; box-shadow: 0 8px 20px rgba(0,0,0,0.05); margin-bottom: 15px; border: 1px solid #fde7c2; }
+        .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 20px; }
+        .stat-box { background: white; padding: 15px; border-radius: 15px; text-align: center; border: 1px solid #fde7c2; }
+        .stat-label { font-size: 12px; color: #6b7280; margin-bottom: 5px; }
+        .stat-value { font-size: 18px; font-weight: 800; color: var(--primary); }
+        .item-row { display: flex; justify-content: space-between; align-items: center; padding: 15px 0; border-bottom: 1px solid #fff7ed; }
+        .item-row:last-child { border-bottom: none; }
+        .btn-group { display: flex; align-items: center; gap: 12px; }
+        button { border: none; border-radius: 12px; font-weight: bold; cursor: pointer; transition: transform 0.1s; }
+        button:active { transform: scale(0.95); }
+        .btn-add { width: 100%; background: var(--primary); color: white; padding: 15px; font-size: 16px; margin-top: 10px; }
+        .btn-cnt { width: 44px; height: 44px; font-size: 20px; }
+        .btn-plus { background: var(--primary); color: white; }
+        .btn-minus { background: #fee2e2; color: #ef4444; }
+        input { width: 100%; padding: 12px; margin: 8px 0; border: 2px solid #fde7c2; border-radius: 12px; outline: none; }
+        input:focus { border-color: var(--primary); }
+        .floating-total { position: fixed; bottom: 20px; left: 20px; right: 20px; background: #1f2937; color: white; padding: 18px; border-radius: 20px; text-align: center; font-weight: bold; box-shadow: 0 10px 25px rgba(0,0,0,0.2); }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <h2 style="margin:0">🧡 동철이의 기부 바자회</h2>
+        <p style="margin:5px 0 0; opacity:0.9; font-size:14px;">우리 함께 따뜻한 마음을 모아요!</p>
+    </div>
+
+    <div class="stat-grid">
+        <div class="stat-box">
+            <div class="stat-label">총 판매량</div>
+            <div id="totalSold" class="stat-value">0개</div>
+        </div>
+        <div class="stat-box">
+            <div class="stat-label">등록 상품</div>
+            <div id="itemCount" class="stat-value">0개</div>
+        </div>
+    </div>
+
+    <div class="card" id="configSection">
+        <h3 style="margin-top:0">🔗 공유 설정</h3>
+        <input type="text" id="roomCode" placeholder="방 코드 (예: 동철바자회2026)">
+        <textarea id="fbConfig" placeholder="Firebase 설정을 붙여넣으세요" style="width:100%; height:60px; border:2px solid #fde7c2; border-radius:12px; padding:10px;"></textarea>
+        <button class="btn-add" onclick="connectFirebase()">공유 시작 (연결)</button>
+    </div>
+
+    <div class="card">
+        <h3 style="margin-top:0">➕ 상품 등록</h3>
+        <input type="text" id="itemName" placeholder="상품 이름">
+        <input type="number" id="itemPrice" placeholder="가격 (원)">
+        <button class="btn-add" style="background:#3b82f6" onclick="addItem()">상품 리스트에 추가</button>
+    </div>
+
+    <div class="card" id="itemList">
+        <p style="text-align:center; color:#999;">상품을 등록하거나 공유를 시작해주세요.</p>
+    </div>
+
+    <div class="floating-total">
+        현재 총 기부 누적액: <span id="totalRevenue">0</span>원
+    </div>
+
+<script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+    import { getFirestore, doc, onSnapshot, updateDoc, setDoc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+    let db;
+    let room;
+
+    window.connectFirebase = async () => {
+        const config = document.getElementById('fbConfig').value;
+        const code = document.getElementById('roomCode').value;
+        if(!config || !code) return alert("설정값을 확인해주세요!");
+
+        try {
+            db = getFirestore(initializeApp(JSON.parse(config)));
+            room = code;
+            onSnapshot(doc(db, "bazaar", room), (snap) => {
+                if(snap.exists()) render(snap.data().items);
+                else setDoc(doc(db, "bazaar", room), { items: [] });
+            });
+            document.getElementById('configSection').style.display = 'none';
+        } catch(e) { alert("연결 오류!"); }
+    };
+
+    window.addItem = async () => {
+        if(!db) return alert("먼저 공유를 시작해주세요!");
+        const name = document.getElementById('itemName').value;
+        const price = Number(document.getElementById('itemPrice').value);
+        if(!name || !price) return;
+
+        const ref = doc(db, "bazaar", room);
+        onSnapshot(ref, async (snap) => {
+            const items = snap.data()?.items || [];
+            await updateDoc(ref, { items: [...items, { id: Date.now(), name, price, sold: 0 }] });
+        }, { once: true });
+        
+        document.getElementById('itemName').value = '';
+        document.getElementById('itemPrice').value = '';
+    };
+
+    window.changeSold = async (id, val) => {
+        const ref = doc(db, "bazaar", room);
+        onSnapshot(ref, async (snap) => {
+            const items = snap.data().items;
+            const i = items.findIndex(item => item.id === id);
+            items[i].sold = Math.max(0, items[i].sold + val);
+            await updateDoc(ref, { items });
+        }, { once: true });
+    };
+
+    function render(items) {
+        const container = document.getElementById('itemList');
+        container.innerHTML = '';
+        let totalRev = 0, totalSld = 0;
+
+        items.forEach(item => {
+            totalRev += (item.price * item.sold);
+            totalSld += item.sold;
+            const div = document.createElement('div');
+            div.className = 'item-row';
+            div.innerHTML = `
+                <div>
+                    <strong>${item.name}</strong><br>
+                    <span style="font-size:12px; color:#666">${item.price.toLocaleString()}원</span>
+                </div>
+                <div class="btn-group">
+                    <button class="btn-cnt btn-minus" onclick="changeSold(${item.id}, -1)">-</button>
+                    <span style="font-size:20px; font-weight:bold; min-width:30px; text-align:center">${item.sold}</span>
+                    <button class="btn-cnt btn-plus" onclick="changeSold(${item.id}, 1)">+</button>
+                </div>
+            `;
+            container.appendChild(div);
+        });
+
+        document.getElementById('totalRevenue').innerText = totalRev.toLocaleString();
+        document.getElementById('totalSold').innerText = totalSld + '개';
+        document.getElementById('itemCount').innerText = items.length + '개';
+    }
+</script>
+</body>
+</html>
